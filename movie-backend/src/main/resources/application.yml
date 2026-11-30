@@ -36,7 +36,7 @@ spring:
         content-field-name: text
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 management:
   endpoints:
