@@ -1,4 +1,4 @@
-import { FileText, Loader2, Upload, X } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, ShieldCheck, Upload, X } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { LIMITS } from "@/lib/env";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { startPdfIndexing } from "@/store/slices/indexSlice";
+import { setValidation, startPdfIndexing, validatePdfOnly } from "@/store/slices/indexSlice";
 
 function validate(file: File): string | null {
   if (!file.name.toLowerCase().endsWith(".pdf")) return "Only .pdf files are supported.";
@@ -19,7 +19,12 @@ function validate(file: File): string | null {
 export function PdfUploader() {
   const dispatch = useAppDispatch();
   const submitting = useAppSelector((s) => s.index.submitting === "pdf");
+  const validating = useAppSelector((s) => s.index.submitting === "validate");
   const running = useAppSelector((s) => s.index.status?.state === "RUNNING");
+  const canResume = useAppSelector((s) => s.index.status?.canResume === true);
+  const batchLimit = useAppSelector((s) => s.index.status?.batchLimit ?? LIMITS.moviesMaxPerRequest);
+  const validation = useAppSelector((s) => s.index.validation);
+  const dryRun = useAppSelector((s) => s.index.dryRun);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -30,6 +35,7 @@ export function PdfUploader() {
     const problem = validate(f);
     setError(problem);
     setFile(problem ? null : f);
+    dispatch(setValidation(null));
   }
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
@@ -41,12 +47,26 @@ export function PdfUploader() {
   async function start() {
     if (!file) return;
     try {
-      await dispatch(startPdfIndexing(file)).unwrap();
-      toast.success("PDF indexing started", { description: "Progress updates appear in the status panel." });
+      const res = await dispatch(startPdfIndexing(file)).unwrap();
+      if (res.status === "ALREADY_COMPLETED") {
+        toast.info("Already indexed", { description: res.message ?? "No additional embedding API requests were made." });
+      } else {
+        toast.success("PDF indexing started", { description: "Progress updates appear in the status panel." });
+      }
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
     } catch (err) {
       toast.error("Could not start indexing", { description: typeof err === "string" ? err : "Unexpected error" });
+    }
+  }
+
+  async function checkOnly() {
+    if (!file) return;
+    try {
+      const res = await dispatch(validatePdfOnly(file)).unwrap();
+      toast.success("PDF is valid", { description: `${res.totalMovies ?? 0} movie records found. Nothing was indexed.` });
+    } catch (err) {
+      toast.error("PDF is not valid", { description: typeof err === "string" ? err : "Unexpected error" });
     }
   }
 
@@ -55,7 +75,7 @@ export function PdfUploader() {
       <CardHeader>
         <CardTitle>Index a movies PDF</CardTitle>
         <CardDescription>
-          POST /api/v1/index/pdf - Gemini extracts entities, then Neo4j and Pinecone are populated in the background.
+          POST /api/v1/index/pdf - the PDF is parsed and validated on the server without AI. Up to {batchLimit} pending movies are indexed per upload; upload the same PDF again to continue.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -93,6 +113,30 @@ export function PdfUploader() {
           </p>
         ) : null}
 
+        {validation && validation.errors.length > 0 ? (
+          <div role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">
+            <p className="font-medium">
+              Validation failed: {validation.totalInvalid} of {validation.totalDetected} records invalid
+              {validation.duplicateRecords > 0 ? `, ${validation.duplicateRecords} duplicate` : ""}.
+            </p>
+            <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-auto pl-5 text-xs">
+              {validation.errors.map((e, i) => (
+                <li key={i}>{e.message}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {dryRun ? (
+          <div className="flex items-start gap-3 rounded-md border bg-muted p-3 text-sm">
+            <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden />
+            <p>
+              Valid PDF with <b>{dryRun.totalMovies ?? 0}</b> movie records.
+              {dryRun.completedMovies ? ` ${dryRun.completedMovies} already indexed, ${dryRun.remainingMovies ?? 0} remaining.` : ""}
+            </p>
+          </div>
+        ) : null}
+
         {file ? (
           <div className="flex items-center gap-3 rounded-md border bg-muted p-3">
             <FileText className="size-5 shrink-0" />
@@ -100,7 +144,10 @@ export function PdfUploader() {
               <p className="truncate text-sm font-medium">{file.name}</p>
               <p className="text-xs text-muted-foreground">{formatBytes(file.size)}</p>
             </div>
-            <Button variant="ghost" size="icon" aria-label="Remove file" onClick={() => setFile(null)}>
+            <Button variant="ghost" size="icon" aria-label="Remove file" onClick={() => {
+                setFile(null);
+                dispatch(setValidation(null));
+              }}>
               <X />
             </Button>
           </div>
@@ -108,10 +155,16 @@ export function PdfUploader() {
 
         {running ? <p className="text-sm text-muted-foreground">A job is already running. Wait for it to finish before starting another.</p> : null}
 
-        <Button className="w-full sm:w-auto" disabled={!file || submitting || running} onClick={() => void start()}>
-          {submitting ? <Loader2 className="animate-spin" /> : <Upload />}
-          {submitting ? "Uploading…" : "Upload & start indexing"}
-        </Button>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button className="w-full sm:w-auto" disabled={!file || submitting || validating || running} onClick={() => void start()}>
+            {submitting ? <Loader2 className="animate-spin" /> : <Upload />}
+            {submitting ? "Uploading…" : canResume ? "Upload same PDF to continue" : "Upload & start indexing"}
+          </Button>
+          <Button variant="outline" className="w-full sm:w-auto" disabled={!file || submitting || validating || running} onClick={() => void checkOnly()}>
+            {validating ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+            {validating ? "Checking…" : "Validate only"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

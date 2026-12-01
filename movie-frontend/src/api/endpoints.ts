@@ -28,6 +28,18 @@ export const api = {
     return request<IndexStatus>("/api/v1/index/pdf", { method: "POST", form, timeoutMs: 300_000 });
   },
 
+  /** Dry run: parses and validates locally on the server. Writes nothing and makes no Gemini call. */
+  validatePdf(file: File): Promise<IndexStatus> {
+    const form = new FormData();
+    form.append("file", file);
+    return request<IndexStatus>("/api/v1/index/pdf/validate", { method: "POST", form, timeoutMs: 120_000 });
+  },
+
+  /** JSON of the last processed batch of a PDF dataset. */
+  downloadBatchJson(documentId: string): Promise<Blob> {
+    return request<Blob>(`/api/v1/index/documents/${encodeURIComponent(documentId)}/batch-json`, { blob: true, timeoutMs: 30_000 });
+  },
+
   indexJson(graph: boolean, vectors: boolean): Promise<IndexStatus> {
     return request<IndexStatus>("/api/v1/index/json", { method: "POST", query: { graph, vectors } });
   },

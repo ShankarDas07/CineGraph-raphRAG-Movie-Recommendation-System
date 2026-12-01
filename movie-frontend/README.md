@@ -977,3 +977,14 @@ calls `toggleTheme()`."
   section L), plus an end-to-end test against a running backend.
 - *What would you improve?* Respect the OS colour-scheme on first visit, add automated tests, add retry/cancel for
   long requests, and let the history survive a page reload while a question is pending.
+
+---
+
+## Update: checkpoint-based PDF indexing backend
+
+- `/api/v1/index/**` now needs the backend token. Enter it in the **Indexing access** card (kept in `sessionStorage`, sent as `X-Indexing-Token`; never part of the build).
+- PDF upload: the backend parses and validates locally and indexes at most 10 pending movies per upload. Upload the same PDF again to continue.
+- New endpoints used: `POST /api/v1/index/pdf/validate` (dry run), `GET /api/v1/index/documents/{id}/batch-json` (download).
+- `IndexStatus` gained optional fields (`status`, `totalMovies`, `completedMovies`, `remainingMovies`, `nextPendingMovie`, `progressPercentage`, `apiUsage`, `validation`, ...). `state` keeps the old values.
+- Validation errors (HTTP 400, `validation.errors`) are listed under the uploader. Quota is shown only when the backend reports it.
+- Limits in `src/lib/env.ts` now mirror the backend: 10 movies per manual request, 10 MB PDF.

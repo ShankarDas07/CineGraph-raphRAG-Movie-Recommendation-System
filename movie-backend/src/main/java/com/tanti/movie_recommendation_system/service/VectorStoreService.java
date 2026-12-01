@@ -91,9 +91,8 @@ public class VectorStoreService {
         return sb.toString();
     }
 
-    /** Pinecone ids must be plain ASCII. "The Dark Knight" -> "the-dark-knight". */
+    /** Pinecone ids must be plain ASCII. "The Dark Knight" -> "the-dark-knight". Shared with the PDF indexing code. */
     static String slug(String title) {
-        String s = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
-        return s.isEmpty() ? "movie-" + Math.abs(title.hashCode()) : s;
+        return com.tanti.movie_recommendation_system.indexing.MovieIdentity.pineconeId(title);
     }
 }

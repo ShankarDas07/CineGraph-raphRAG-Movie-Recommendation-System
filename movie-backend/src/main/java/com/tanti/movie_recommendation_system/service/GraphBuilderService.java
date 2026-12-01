@@ -33,26 +33,40 @@ public class GraphBuilderService {
         }
     }
 
+    /** Outcome of one movie write, in the same order as the input list. */
+    public record GraphResult(String title, boolean ok, String error) {
+    }
+
     /** Inserts all movies, returns how many were inserted successfully. */
     public int buildGraph(List<ExtractedMovie> movies) {
+        return (int) buildGraphDetailed(movies).stream().filter(GraphResult::ok).count();
+    }
+
+    /** Like buildGraph, but reports success or failure for every individual movie (MERGE = idempotent retries). */
+    public List<GraphResult> buildGraphDetailed(List<ExtractedMovie> movies) {
         createIndexes();
+        List<GraphResult> results = new java.util.ArrayList<>();
         int ok = 0;
         for (ExtractedMovie movie : movies) {
             if (!movie.hasTitle()) {
+                results.add(new GraphResult("", false, "Movie has no title"));
                 continue;
             }
             try {
                 insertMovie(movie);
                 ok++;
+                results.add(new GraphResult(movie.title(), true, null));
             } catch (Exception e) {
                 log.error("Graph insert failed for '{}': {}", movie.title(), e.getMessage());
+                results.add(new GraphResult(movie.title(), false,
+                        com.tanti.movie_recommendation_system.indexing.ErrorClassifier.safeMessage(e)));
             }
-            if (ok % 50 == 0) {
+            if (ok > 0 && ok % 50 == 0) {
                 log.info("Graph: inserted {}/{}", ok, movies.size());
             }
         }
         log.info("Graph built: {}/{} movies", ok, movies.size());
-        return ok;
+        return results;
     }
 
     private void insertMovie(ExtractedMovie e) {

@@ -92,7 +92,7 @@ export default function Home() {
         </p>
       ) : null}
 
-      <section aria-label="Features" className="grid gap-4 sm:grid-cols-2">
+      <section aria-label="Features" className="grid auto-rows-fr gap-4 sm:grid-cols-2">
         {FEATURES.map(({ to, icon: Icon, title, text }) => (
           <Link
             key={to}
@@ -100,13 +100,12 @@ export default function Home() {
             className="group block h-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Card className="h-full transition-colors group-hover:bg-muted">
-              <CardContent className="flex h-full items-start gap-4 p-5">
-                <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
-                <div className="flex-1">
-                  <h2 className="font-semibold">{title}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+              <CardContent className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center sm:p-6">
+                <div className="flex size-12 items-center justify-center rounded-md border bg-muted">
+                  <Icon className="size-6" aria-hidden />
                 </div>
-                <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
+                <h2 className="font-semibold">{title}</h2>
+                <p className="max-w-xs text-sm text-muted-foreground">{text}</p>
               </CardContent>
             </Card>
           </Link>

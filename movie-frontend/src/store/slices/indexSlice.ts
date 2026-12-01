@@ -1,18 +1,27 @@
-import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { api } from "@/api/endpoints";
-import type { ExtractedMovie, IndexMoviesResult, IndexStatus } from "@/api/types";
+import { ApiError } from "@/api/client";
+import type { ExtractedMovie, IndexMoviesResult, IndexStatus, ProblemDetail, ValidationSummary } from "@/api/types";
 import { errorMessage } from "@/lib/errors";
 
-type Submitting = "pdf" | "json" | "movies" | null;
+type Submitting = "pdf" | "validate" | "json" | "movies" | null;
 
 interface IndexState {
   status: IndexStatus | null;
   statusError: string | null;
   submitting: Submitting;
   moviesResult: IndexMoviesResult | null;
+  /** Validation report of the last rejected / dry-run PDF (null = none). */
+  validation: ValidationSummary | null;
+  /** Result of the last "Validate only" dry run. */
+  dryRun: IndexStatus | null;
 }
 
-const initialState: IndexState = { status: null, statusError: null, submitting: null, moviesResult: null };
+const initialState: IndexState = { status: null, statusError: null, submitting: null, moviesResult: null, validation: null, dryRun: null };
+
+function validationOf(err: unknown): ValidationSummary | null {
+  return err instanceof ApiError && err.body && typeof err.body === "object" ? ((err.body as ProblemDetail).validation ?? null) : null;
+}
 
 const cfg = {} as { rejectValue: string };
 
@@ -29,10 +38,23 @@ export const fetchIndexStatus = createAsyncThunk<IndexStatus, void, { rejectValu
 
 export const startPdfIndexing = createAsyncThunk<IndexStatus, File, typeof cfg>(
   "index/pdf",
-  async (file, { rejectWithValue }) => {
+  async (file, { rejectWithValue, dispatch }) => {
     try {
       return await api.indexPdf(file);
     } catch (err) {
+      dispatch(setValidation(validationOf(err)));
+      return rejectWithValue(errorMessage(err));
+    }
+  },
+);
+
+export const validatePdfOnly = createAsyncThunk<IndexStatus, File, typeof cfg>(
+  "index/pdfValidate",
+  async (file, { rejectWithValue, dispatch }) => {
+    try {
+      return await api.validatePdf(file);
+    } catch (err) {
+      dispatch(setValidation(validationOf(err)));
       return rejectWithValue(errorMessage(err));
     }
   },
@@ -63,7 +85,11 @@ export const submitMovies = createAsyncThunk<IndexMoviesResult, ExtractedMovie[]
 const indexSlice = createSlice({
   name: "index",
   initialState,
-  reducers: {},
+  reducers: {
+    setValidation(state, action: PayloadAction<ValidationSummary | null>) {
+      state.validation = action.payload;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchIndexStatus.fulfilled, (state, action) => {
@@ -81,8 +107,22 @@ const indexSlice = createSlice({
         state.submitting = null;
         state.status = action.payload;
         state.statusError = null;
+        state.validation = null;
+        state.dryRun = null;
       })
       .addCase(startPdfIndexing.rejected, (state) => {
+        state.submitting = null;
+      })
+      .addCase(validatePdfOnly.pending, (state) => {
+        state.submitting = "validate";
+        state.dryRun = null;
+      })
+      .addCase(validatePdfOnly.fulfilled, (state, action) => {
+        state.submitting = null;
+        state.dryRun = action.payload;
+        state.validation = null;
+      })
+      .addCase(validatePdfOnly.rejected, (state) => {
         state.submitting = null;
       })
       .addCase(startJsonIndexing.pending, (state) => {
@@ -109,4 +149,5 @@ const indexSlice = createSlice({
   },
 });
 
+export const { setValidation } = indexSlice.actions;
 export default indexSlice.reducer;

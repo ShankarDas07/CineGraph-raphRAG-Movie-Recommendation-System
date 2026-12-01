@@ -172,7 +172,7 @@ export function MoviesForm() {
       <CardHeader>
         <CardTitle>Add movies directly</CardTitle>
         <CardDescription>
-          POST /api/v1/index/movies - synchronous; writes to Neo4j and Pinecone and returns counts. Up to {LIMITS.moviesMaxPerRequest} movies per request.
+          POST /api/v1/index/movies - synchronous; writes to Neo4j and Pinecone and returns counts. Up to {LIMITS.moviesMaxPerRequest} movies per request (backend limit).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

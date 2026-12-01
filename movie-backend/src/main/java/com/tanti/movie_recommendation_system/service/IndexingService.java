@@ -11,7 +11,9 @@ import java.util.function.UnaryOperator;
 import com.tanti.movie_recommendation_system.dto.response.IndexMoviesResponse;
 import com.tanti.movie_recommendation_system.dto.response.IndexStatusResponse;
 import com.tanti.movie_recommendation_system.entity.ExtractedMovie;
+import com.tanti.movie_recommendation_system.config.IndexingProperties;
 import com.tanti.movie_recommendation_system.exception.BadRequestException;
+import com.tanti.movie_recommendation_system.exception.ConflictException;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,16 +21,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Whole indexing pipeline:  PDF -> blocks -> Gemini entities -> Neo4j graph -> Pinecone vectors.
- * The PDF job runs in the background (1000 movies take minutes) - poll GET /api/v1/index/status.
+ * Indexing entry points. PDF uploads are handled by PdfIndexingService (local Java parsing, persistent checkpoints,
+ * max N movies per upload). The JSON endpoints below are unchanged. Poll GET /api/v1/index/status.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class IndexingService {
 
-    private final PdfParserService pdfParser;
-    private final EntityExtractorService extractor;
+    private final PdfIndexingService pdfIndexing;
+    private final IndexingProperties props;
     private final GraphBuilderService graphBuilder;
     private final VectorStoreService vectorStore;
     private final JsonMovieLoaderService jsonLoader;
@@ -36,34 +38,44 @@ public class IndexingService {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicReference<IndexStatusResponse> status = new AtomicReference<>(IndexStatusResponse.idle());
 
+    /** Latest job: the running/last JSON job, or the PDF job (live, else the latest persisted checkpoint). */
     public IndexStatusResponse status() {
-        return status.get();
+        IndexStatusResponse json = status.get();
+        if ("RUNNING".equals(json.state())) {
+            return json;
+        }
+        IndexStatusResponse pdf = pdfIndexing.currentStatus();
+        boolean jsonNewer = json.startedAt() != null && (pdf.startedAt() == null || json.startedAt().isAfter(pdf.startedAt()));
+        return jsonNewer ? json : pdf;
     }
 
     public IndexStatusResponse startPdfIndexing(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("Please upload a non-empty PDF in form-data key 'file'.");
         }
-        String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
-        if (!name.endsWith(".pdf")) {
-            throw new BadRequestException("Only .pdf files are supported.");
+        if (file.getSize() > props.maxFileSizeBytes()) {
+            throw new BadRequestException("The PDF is too large. The maximum is " + props.maxFileSizeBytes() / 1024 + " KB.");
         }
         if ("RUNNING".equals(status.get().state())) {
-            throw new BadRequestException("An indexing job is already running. Check GET /api/v1/index/status.");
+            throw new ConflictException("An indexing job is already running. Check GET /api/v1/index/status.");
         }
+        return pdfIndexing.submit(file.getOriginalFilename(), file.getContentType(), readBytes(file));
+    }
 
-        byte[] bytes;
+    /** Dry run: parse and validate locally, write nothing, call no external API. */
+    public IndexStatusResponse validatePdf(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestException("Please upload a non-empty PDF in form-data key 'file'.");
+        }
+        return pdfIndexing.validateOnly(file.getOriginalFilename(), file.getContentType(), readBytes(file));
+    }
+
+    private static byte[] readBytes(MultipartFile file) {
         try {
-            bytes = file.getBytes();   // read now - the temp upload file disappears after the request ends
+            return file.getBytes();   // read now - the temp upload file disappears after the request ends
         } catch (IOException e) {
-            throw new BadRequestException("Could not read upload: " + e.getMessage());
+            throw new BadRequestException("Could not read upload.");
         }
-
-        status.set(IndexStatusResponse.builder()
-                .state("RUNNING").stage("PARSING_PDF").startedAt(Instant.now())
-                .message("Job started for " + file.getOriginalFilename()).build());
-        worker.submit(() -> runPipeline(bytes));
-        return status.get();
     }
 
     /** Index from the JSON file (no PDF, no Gemini extraction). Runs in background, poll /index/status. */
@@ -71,8 +83,8 @@ public class IndexingService {
         if (!graph && !vectors) {
             throw new BadRequestException("Nothing to do: graph=false and vectors=false.");
         }
-        if ("RUNNING".equals(status.get().state())) {
-            throw new BadRequestException("An indexing job is already running. Check GET /api/v1/index/status.");
+        if ("RUNNING".equals(status.get().state()) || pdfIndexing.isRunning()) {
+            throw new ConflictException("An indexing job is already running. Check GET /api/v1/index/status.");
         }
         List<ExtractedMovie> movies = jsonLoader.load();   // load now so file errors show up in Postman
         status.set(IndexStatusResponse.builder()
@@ -101,6 +113,9 @@ public class IndexingService {
 
     /** Synchronous: index movies that are already structured JSON (good for quick Postman tests). */
     public IndexMoviesResponse indexMovies(List<ExtractedMovie> movies) {
+        if (movies.size() > props.maxMoviesPerUpload()) {
+            throw new BadRequestException("At most " + props.maxMoviesPerUpload() + " movies can be indexed per request.");
+        }
         List<ExtractedMovie> valid = movies.stream().filter(m -> m != null && m.hasTitle()).toList();
         if (valid.isEmpty()) {
             throw new BadRequestException("No movie with a movie.title found in the request.");
@@ -108,31 +123,6 @@ public class IndexingService {
         int graph = graphBuilder.buildGraph(valid);
         int vectors = vectorStore.storeAll(valid);
         return new IndexMoviesResponse(movies.size(), graph, vectors);
-    }
-
-    private void runPipeline(byte[] pdf) {
-        try {
-            List<String> blocks = pdfParser.extractMovieBlocks(pdf);
-            update(s -> s.toBuilder().stage("EXTRACTING").pdfMovieBlocks(blocks.size())
-                    .batchesTotal(extractor.batchCount(blocks.size()))
-                    .message("Gemini is extracting entities...").build());
-
-            EntityExtractorService.ExtractionResult result = extractor.extractAll(blocks,
-                    (done, total) -> update(s -> s.toBuilder().batchesDone(done).batchesTotal(total).build()));
-            update(s -> s.toBuilder().stage("BUILDING_GRAPH").extractedMovies(result.movies().size())
-                    .failedBatches(result.failedBatches()).message("Writing Neo4j graph...").build());
-
-            int graph = graphBuilder.buildGraph(result.movies());
-            update(s -> s.toBuilder().stage("BUILDING_VECTORS").message("Writing Pinecone vectors...").build());
-
-            int vectors = vectorStore.storeAll(result.movies());
-            update(s -> s.toBuilder().state("DONE").stage("FINISHED").finishedAt(Instant.now())
-                    .message("Done. graph=" + graph + " movies, vectors=" + vectors + ", failedBatches="
-                            + result.failedBatches()).build());
-        } catch (Throwable t) {
-            log.error("Indexing failed", t);
-            update(s -> s.toBuilder().state("FAILED").finishedAt(Instant.now()).message(String.valueOf(t.getMessage())).build());
-        }
     }
 
     private void update(UnaryOperator<IndexStatusResponse> fn) {

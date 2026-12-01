@@ -17,8 +17,15 @@
     <name>movie-rec</name>
     <description>GraphRAG movie recommendation backend (Neo4j + Pinecone + Gemini)</description>
 
+<!--    <properties>-->
+<!--        <java.version>25</java.version>-->
+<!--        <spring-ai.version>2.0.1</spring-ai.version>-->
+<!--        <pdfbox.version>3.0.5</pdfbox.version>-->
+<!--    </properties>-->
+
     <properties>
         <java.version>25</java.version>
+        <maven.compiler.release>25</maven.compiler.release>
         <spring-ai.version>2.0.1</spring-ai.version>
         <pdfbox.version>3.0.5</pdfbox.version>
     </properties>

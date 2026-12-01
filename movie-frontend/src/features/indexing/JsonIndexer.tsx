@@ -30,7 +30,7 @@ export function JsonIndexer() {
       <CardHeader>
         <CardTitle>Index the server's movies.json</CardTitle>
         <CardDescription>
-          POST /api/v1/index/json - reads the JSON file configured on the backend (app.indexing.json-path), no extraction needed.
+          POST /api/v1/index/json - reads the JSON file configured on the backend (app.indexing.json-path), no PDF parsing needed. Only one indexing job can run at a time.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

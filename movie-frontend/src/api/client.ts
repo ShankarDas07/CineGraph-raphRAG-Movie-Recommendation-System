@@ -1,4 +1,5 @@
 import { API_BASE_URL, API_DISPLAY_URL } from "@/lib/env";
+import { getIndexingToken } from "@/lib/indexingToken";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -21,6 +22,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Non-2xx statuses whose body should be returned instead of thrown (e.g. health 503). */
   acceptStatuses?: number[];
+  /** Return the body as a Blob (file downloads) instead of parsing JSON. */
+  blob?: boolean;
 }
 
 function buildUrl(path: string, query?: RequestOptions["query"]): string {
@@ -46,7 +49,7 @@ async function parseBody(res: Response): Promise<unknown> {
 
 function extractMessage(body: unknown, res: Response): string {
   if (res.status === 401 || res.status === 403) {
-    return `The backend rejected the request (HTTP ${res.status}). Authentication may have been enabled on the server.`;
+    return "The backend rejected the indexing token. Enter the correct token in the Indexing access card.";
   }
   if (body && typeof body === "object") {
     const b = body as Record<string, unknown>;
@@ -71,6 +74,11 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   opts.signal?.addEventListener("abort", onExternalAbort, { once: true });
 
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
+  // Indexing endpoints are protected server-side by INDEXING_ADMIN_TOKEN; search endpoints stay public.
+  if (path.startsWith("/api/v1/index")) {
+    const token = getIndexingToken();
+    if (token) headers["X-Indexing-Token"] = token;
+  }
   let body: BodyInit | undefined;
   if (opts.form) {
     body = opts.form; // browser sets the multipart boundary
@@ -99,6 +107,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       );
     }
 
+    if (opts.blob && res.ok) return (await res.blob()) as T;
     const parsed = await parseBody(res);
     if (res.ok || opts.acceptStatuses?.includes(res.status)) return parsed as T;
     throw new ApiError(extractMessage(parsed, res), res.status, parsed);

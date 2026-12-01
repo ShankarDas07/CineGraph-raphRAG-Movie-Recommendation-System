@@ -11,6 +11,6 @@ export const API_DISPLAY_URL: string = API_BASE_URL === "" ? window.location.ori
 /** Limits that mirror the backend validation (QueryRequest, IndexMoviesRequest, multipart config). */
 export const LIMITS = {
   queryMaxLength: 500,
-  moviesMaxPerRequest: 200,
-  pdfMaxBytes: 50 * 1024 * 1024,
+  moviesMaxPerRequest: 10, // backend app.indexing.max-movies-per-upload
+  pdfMaxBytes: 10 * 1024 * 1024, // backend app.indexing.max-file-size-bytes (default 10 MB)
 } as const;

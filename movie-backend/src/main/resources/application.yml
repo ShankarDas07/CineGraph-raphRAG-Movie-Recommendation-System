@@ -49,10 +49,22 @@ management:
 
 app:
   indexing:
-    batch-size: 20          # movie blocks per Gemini call
-    concurrency: 4          # parallel Gemini calls
-    max-retries: 3
     json-path: classpath:data/movies.json   # or file:/full/path/movies.json
+    max-movies-per-upload: 10               # hard backend limit of pending movies per PDF upload
+    max-file-size-bytes: 10485760           # 10 MB
+    max-pages: 200
+    max-movies-per-pdf: 5000
+    min-year: 1888
+    max-year-offset: 5                      # allowed release years: min-year .. current year + offset
+    embedding-dimensions: 3072
+    embedding-retries: 3                    # retries for 429 (per-minute) and temporary provider errors
+    track-embeddings: true
+    require-auth: true                      # /api/v1/index/** needs header X-Indexing-Token
+    admin-token: ${INDEXING_ADMIN_TOKEN:}   # set this env var; indexing is disabled while it is empty
+    quota:                                  # 0 = unknown. Set from YOUR Google console values; never guessed here.
+      daily-request-limit: ${GEMINI_EMBED_DAILY_REQUEST_LIMIT:0}
+      daily-input-limit: ${GEMINI_EMBED_DAILY_INPUT_LIMIT:0}
+      daily-token-limit: ${GEMINI_EMBED_DAILY_TOKEN_LIMIT:0}
   similarity:
     candidates: 50          # Pinecone topK
     top: 10                 # final picks by LLM

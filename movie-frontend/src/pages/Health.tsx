@@ -60,31 +60,27 @@ export default function Health() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid auto-rows-fr gap-4 sm:grid-cols-2">
         {!data && loading
           ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32" />)
           : services.map(([key, svc]) => {
               const meta = SERVICE_META[key] ?? { label: key, description: "Backend dependency", icon: Activity };
               const Icon = meta.icon;
               return (
-                <Card key={key} className={cn(!svc.ok && "border-destructive")}>
-                  <CardContent className="space-y-3 p-5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className={cn("flex size-10 items-center justify-center rounded-md border", svc.ok ? "bg-muted" : "border-destructive text-destructive")}>
-                          <Icon className="size-5" />
-                        </div>
-                        <div>
-                          <p className="font-semibold">{meta.label}</p>
-                          <p className="text-xs text-muted-foreground">{meta.description}</p>
-                        </div>
-                      </div>
-                      <Badge variant={svc.ok ? "success" : "destructive"}>
-                        {svc.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
-                        {svc.ok ? "Online" : "Failing"}
-                      </Badge>
+                <Card key={key} className={cn("h-full", !svc.ok && "border-destructive")}>
+                  <CardContent className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center sm:p-6">
+                    <div className={cn("flex size-12 items-center justify-center rounded-md border", svc.ok ? "bg-muted" : "border-destructive text-destructive")}>
+                      <Icon className="size-6" />
                     </div>
-                    {svc.detail ? <p className="break-words rounded-md bg-muted p-2.5 font-mono text-xs text-muted-foreground">{svc.detail}</p> : null}
+                    <div>
+                      <p className="font-semibold">{meta.label}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{meta.description}</p>
+                    </div>
+                    <Badge variant={svc.ok ? "success" : "destructive"}>
+                      {svc.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+                      {svc.ok ? "Online" : "Failing"}
+                    </Badge>
+                    {svc.detail ? <p className="w-full break-words rounded-md bg-muted p-2.5 font-mono text-xs text-muted-foreground">{svc.detail}</p> : null}
                   </CardContent>
                 </Card>
               );

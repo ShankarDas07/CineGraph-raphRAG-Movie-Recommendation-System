@@ -19,6 +19,23 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(PdfValidationException.class)
+    public ProblemDetail handlePdfValidation(PdfValidationException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        pd.setTitle("PDF validation failed");
+        var r = ex.report();
+        pd.setProperty("validation", java.util.Map.of(
+                "totalDetected", r.totalDetected(), "totalValid", r.totalValid(),
+                "totalInvalid", r.totalInvalid(), "duplicateRecords", r.duplicateRecords(),
+                "errors", r.issues().stream().limit(100).toList()));
+        return pd;
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ProblemDetail handleConflict(ConflictException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         String msg = ex.getBindingResult().getFieldErrors().stream()
@@ -29,7 +46,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ProblemDetail handleTooBig(MaxUploadSizeExceededException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, "File too large (max 50MB).");
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, "File too large.");
     }
 
     @ExceptionHandler(QueryProcessingException.class)
